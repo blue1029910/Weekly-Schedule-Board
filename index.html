@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>每週循環固定行程表｜即時狀態與時間軸</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Silkscreen, DotGothic16, JetBrains Mono, Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            pixel: ['"Silkscreen"', '"DotGothic16"', 'monospace'],
+            sans: ['"DotGothic16"', '"Noto Sans TC"', 'sans-serif'],
+            mono: ['"Silkscreen"', '"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            px: {
+              bg: '#09090b',
+              panel: '#121214',
+              card: '#1a1a1d',
+              hover: '#26262a',
+              border: '#3f3f46',
+              light: '#f4f4f5',
+              muted: '#a1a1aa',
+              dim: '#71717a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 現代像素風 (Modern Pixel / Monochrome) 全局樣式 */
+    * {
+      box-sizing: border-box;
+      border-radius: 0px !important; /* 銳利像素直角 */
+    }
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'DotGothic16', 'Noto Sans TC', sans-serif;
+      overflow-x: hidden;
+      background-image: radial-gradient(#222226 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* 硬派像素陰影與外框 */
+    .pixel-box {
+      border: 2px solid #52525b;
+      box-shadow: 4px 4px 0px #000000, inset 1px 1px 0px rgba(255, 255, 255, 0.08);
+    }
+    .pixel-box-bright {
+      border: 2px solid #e4e4e7;
+      box-shadow: 4px 4px 0px #27272a;
+    }
+    .pixel-btn {
+      border: 2px solid #52525b;
+      box-shadow: 2px 2px 0px #000000;
+      transition: transform 0.06s steps(2), box-shadow 0.06s steps(2), background-color 0.1s;
+    }
+    .pixel-btn:hover {
+      border-color: #e4e4e7;
+    }
+    .pixel-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 0px 0px 0px #000000;
+    }
+    /* 像素風格捲軸 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #09090b;
+      border-left: 1px solid #27272a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #52525b;
+      border: 1px solid #09090b;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a1a1aa;
+    }
+    /* 進行中方塊單色閃爍外框動畫 */
+    @keyframes pixelActivePulse {
+      0%, 100% {
+        border-color: #ffffff;
+        box-shadow: 3px 3px 0px #ffffff;
+      }
+      50% {
+        border-color: #a1a1aa;
+        box-shadow: 3px 3px 0px #52525b;
+      }
+    }
+    .block-active-glow {
+      animation: pixelActivePulse 1.4s infinite steps(2);
+    }
+    /* 拖移時禁止選取文字 */
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 現代像素風翻頁時鐘 (Split-Flap Flip Clock) */
+    .flip-unit {
+      position: relative;
+      background: linear-gradient(180deg, #1f1f23 0%, #161619 49%, #0d0d0f 51%, #18181b 100%);
+      border: 2px solid #71717a;
+      box-shadow: 4px 4px 0px #000000, inset 0 2px 0 rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+    .flip-unit::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      background: #000000;
+      border-bottom: 1px solid #3f3f46;
+      transform: translateY(-50%);
+      pointer-events: none;
+      z-index: 10;
+    }
+    @keyframes flapTick {
+      0% {
+        transform: scaleY(0.85);
+        filter: brightness(1.4);
+      }
+      100% {
+        transform: scaleY(1);
+        filter: brightness(1);
+      }
+    }
+    .flap-animate {
+      animation: flapTick 0.18s steps(3);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-px-bg text-px-light selection:bg-white selection:text-black">
+
+  <!-- 頂部導覽與控制列 (維持架構，改為黑灰白像素風) -->
+  <header class="sticky top-0 z-30 bg-px-panel border-b-2 border-px-border px-4 py-3">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- 標題與系統時間 -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 bg-px-light text-px-bg border-2 border-px-light flex items-center justify-center font-pixel font-bold text-base shadow-[2px_2px_0px_#52525b]">
+          [T]
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-base sm:text-lg font-bold tracking-wider text-white">每週循環固定行程表</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 text-[11px] font-pixel bg-px-card text-px-muted border border-px-border">
+              30M GRID / 10M SNAP
+            </span>
+          </div>
+          <p class="text-xs text-px-muted flex items-center gap-2 mt-0.5">
+            <span id="header-clock" class="font-mono tabular-nums text-px-light">LOADING...</span>
+            <span id="sim-badge" class="hidden px-1.5 py-0.2 bg-white text-black font-bold text-[10px]">
+              [SIM MODE]
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <!-- 工具列按鈕群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- 時間模擬器按鈕 -->
+        <button id="btn-toggle-sim" class="pixel-btn px-3 py-1.5 text-xs font-medium bg-px-card hover:bg-px-hover text-px-light flex items-center gap-1.5">
+          <span>[時間模擬]</span>
+        </button>
+
+        <!-- 新增活動按鈕 -->
+        <button id="btn-new-event" class="pixel-btn px-3 py-1.5 text-xs font-bold bg-px-light hover:bg-neutral-300 text-px-bg border-px-light flex items-center gap-1.5">
+          <span>+ 新增行程</span>
+        </button>
+
+        <!-- 備份與重置選單 -->
+        <div class="relative">
+          <button id="btn-menu" class="pixel-btn px-2.5 py-1.5 text-xs font-medium bg-px-card hover:bg-px-hover text-px-muted">
+            [資料管理]
+          </button>
+          <div id="dropdown-menu" class="hidden absolute right-0 mt-2 w-48 bg-px-panel pixel-box py-1 z-50 text-xs">
+            <button id="btn-export" class="w-full text-left px-3.5 py-2 hover:bg-px-light hover:text-px-bg text-px-light flex items-center gap-2">
+              <span>&gt; 匯出 JSON 備份</span>
+            </button>
+            <label class="w-full text-left px-3.5 py-2 hover:bg-px-light hover:text-px-bg text-px-light flex items-center gap-2 cursor-pointer">
+              <span>&gt; 匯入 JSON 還原</span>
+              <input type="file" id="input-import" accept=".json" class="hidden" />
+            </label>
+            <div class="my-1 border-t border-px-border"></div>
+            <button id="btn-reset-sample" class="w-full text-left px-3.5 py-2 hover:bg-px-light hover:text-px-bg text-px-muted flex items-center gap-2">
+              <span>&gt; 重置預設範例</span>
+            </button>
+            <button id="btn-clear-all" class="w-full text-left px-3.5 py-2 hover:bg-px-light hover:text-px-bg text-px-muted flex items-center gap-2">
+              <span>&gt; 清空所有行程</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 時間模擬器展開列 (預設隱藏) -->
+    <div id="sim-panel" class="hidden max-w-[1440px] mx-auto mt-3 pt-3 border-t border-px-border flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="text-white font-bold">[SIM] 測試任意時間點狀態：</span>
+        <select id="sim-day" class="bg-px-bg border-2 border-px-border px-2.5 py-1 text-px-light focus:outline-none focus:border-white">
+          <option value="1">星期一</option>
+          <option value="2">星期二</option>
+          <option value="3">星期三</option>
+          <option value="4">星期四</option>
+          <option value="5">星期五</option>
+          <option value="6">星期六</option>
+          <option value="0">星期日</option>
+        </select>
+        <input type="time" id="sim-time" value="09:15" class="bg-px-bg border-2 border-px-border px-2.5 py-1 text-px-light font-mono focus:outline-none focus:border-white" />
+        <button id="btn-apply-sim" class="pixel-btn px-3 py-1 bg-px-light text-px-bg font-bold">
+          套用模擬
+        </button>
+        <button id="btn-reset-realtime" class="pixel-btn px-3 py-1 bg-px-card text-px-light">
+          恢復真實時間
+        </button>
+      </div>
+      <p class="text-px-dim font-mono">TIP: 09:15 (&lt;50%) / 11:20 (&ge;50%) / 23:30 (跨午夜)</p>
+    </div>
+  </header>
+
+  <!-- Toast 訊息提示框 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-px-panel pixel-box-bright text-white px-4 py-2.5 text-xs font-bold flex items-center gap-2">
+    <span id="toast-icon">[OK]</span>
+    <span id="toast-msg">已儲存變更</span>
+  </div>
+
+  <!-- 主內容區：上方 60% 置中即時狀態焦點 + 下方分頁切換選單 -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto p-4 flex flex-col gap-5">
+
+    <!-- 1. 當下即時狀態 Hero Centerpiece (佔視窗高度約 60%，水平與垂直置中) -->
+    <section id="live-hero-card" class="min-h-[56vh] lg:min-h-[60vh] bg-px-panel pixel-box p-6 sm:p-10 relative overflow-hidden flex flex-col items-center justify-center text-center">
+      <!-- 角落像素裝飾準星 -->
+      <span class="absolute top-3 left-3 font-pixel text-xs text-px-dim select-none">+</span>
+      <span class="absolute top-3 right-3 font-pixel text-xs text-px-dim select-none">+</span>
+      <span class="absolute bottom-3 left-3 font-pixel text-xs text-px-dim select-none">+</span>
+      <span class="absolute bottom-3 right-3 font-pixel text-xs text-px-dim select-none">+</span>
+
+      <!-- 頂部狀態標籤 -->
+      <div class="relative z-10 flex items-center justify-center gap-2.5 mb-6">
+        <span class="inline-flex items-center gap-2 px-3 py-1 text-xs font-pixel tracking-wider bg-px-bg text-px-light border border-px-border">
+          <span class="w-2 h-2 bg-white animate-pulse"></span>
+          LIVE STATUS
+        </span>
+        <span id="hero-weekday-badge" class="px-3 py-1 text-xs font-bold bg-px-light text-px-bg border border-px-light">
+          星期三
+        </span>
+      </div>
+
+      <!-- 置中主視覺內容 -->
+      <div id="hero-content" class="relative z-10 w-full max-w-2xl mx-auto flex flex-col items-center">
+        <!-- 1A. 進行中活動顯示模式 -->
+        <div id="hero-active-mode" class="w-full flex flex-col items-center">
+          <!-- 進行中活動名稱 -->
+          <h2 id="hero-title" class="text-3xl sm:text-5xl font-bold tracking-wide text-white mb-3 leading-tight">
+            讀取中...
+          </h2>
+
+          <!-- 起訖時間區間 -->
+          <div id="hero-time-range" class="text-base sm:text-xl font-mono tabular-nums text-px-muted mb-5">
+            --:-- - --:--
+          </div>
+
+          <!-- 動態進度狀態文字 (依 % 數切換已進行 / 剩餘) -->
+          <div id="hero-status-text" class="text-lg sm:text-2xl font-bold text-white mb-5">
+            計算中...
+          </div>
+
+          <!-- 像素分段式視覺進度條 -->
+          <div class="w-full max-w-xl h-5 bg-px-bg border-2 border-px-light p-0.5">
+            <div id="hero-progress-bar" class="h-full bg-white transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 1B. 空檔時段翻頁時鐘顯示模式 (黑灰白像素翻頁鐘) -->
+        <div id="hero-idle-mode" class="hidden w-full flex flex-col items-center">
+          <div class="flex items-center justify-center gap-2 sm:gap-3.5 select-none" aria-label="翻頁時鐘">
+            <!-- 小時 HH -->
+            <div class="flip-unit w-20 h-24 sm:w-28 sm:h-36 flex items-center justify-center">
+              <span id="flip-hh" class="font-pixel tabular-nums text-5xl sm:text-7xl font-bold tracking-tight text-white">00</span>
+            </div>
+            <span class="font-pixel text-3xl sm:text-5xl font-bold text-px-dim pb-1">:</span>
+            <!-- 分鐘 MM -->
+            <div class="flip-unit w-20 h-24 sm:w-28 sm:h-36 flex items-center justify-center">
+              <span id="flip-mm" class="font-pixel tabular-nums text-5xl sm:text-7xl font-bold tracking-tight text-white">00</span>
+            </div>
+            <span class="font-pixel text-3xl sm:text-5xl font-bold text-px-dim pb-1">:</span>
+            <!-- 秒數 SS -->
+            <div class="flip-unit w-20 h-24 sm:w-28 sm:h-36 flex items-center justify-center">
+              <span id="flip-ss" class="font-pixel tabular-nums text-5xl sm:text-7xl font-bold tracking-tight text-px-muted">00</span>
+            </div>
+          </div>
+
+          <!-- 空檔時段小字提示 -->
+          <p id="hero-idle-subtitle" class="mt-5 text-xs sm:text-sm text-px-muted font-medium tracking-wider">
+            目前為空檔時段
+          </p>
+        </div>
+
+        <!-- 下方小字：下一個行程預告（無倒數分鐘） -->
+        <div id="hero-next-event" class="mt-6 pt-4 border-t border-px-border w-full max-w-xl text-xs sm:text-sm text-px-muted font-medium flex flex-wrap items-center justify-center gap-2">
+          <span>&gt;&gt; 下一個行程：計算中...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 下方分頁切換選單區：不同頁籤切換「今日排程總覽」與「每週固定時間軸」 -->
+    <section class="flex flex-col">
+      <!-- 分頁選單列 (Tab Navigation) -->
+      <div class="flex flex-wrap items-end justify-between gap-2 border-b-2 border-px-light">
+        <div class="flex items-center gap-1.5" role="tablist" aria-label="行程檢視分頁">
+          <button
+            id="tab-btn-today"
+            role="tab"
+            aria-selected="true"
+            class="px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-light bg-px-light text-px-bg transition-colors"
+          >
+            [01] 今日排程總覽
+          </button>
+          <button
+            id="tab-btn-week"
+            role="tab"
+            aria-selected="false"
+            class="px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-border bg-px-panel text-px-muted hover:text-white hover:border-px-muted transition-colors"
+          >
+            [02] 每週固定時間軸（週一 ～ 週日）
+          </button>
+        </div>
+
+        <span id="tab-hint-text" class="hidden sm:inline-block pb-2 text-[11px] font-mono text-px-dim">
+          VIEW: TODAY_AGENDA_LIST
+        </span>
+      </div>
+
+      <!-- 分頁內容 A：今日排程總覽 -->
+      <div id="tab-panel-today" role="tabpanel" class="bg-px-panel border-2 border-t-0 border-px-border p-4 sm:p-5 shadow-[4px_4px_0px_#000000]">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-px-border">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2.5">
+              <span>&gt; 今日排程總覽</span>
+              <span id="today-count-badge" class="px-2 py-0.5 text-xs bg-px-bg text-px-light border border-px-border font-mono">0</span>
+            </h2>
+            <p class="text-xs text-px-dim mt-1">僅顯示今日有安排的時段，自動依時間排序（點擊項目可編輯）</p>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs text-px-light cursor-pointer select-none bg-px-card px-3 py-1.5 border border-px-border hover:border-px-light">
+            <input type="checkbox" id="toggle-hide-finished" class="accent-white w-3.5 h-3.5" />
+            <span>隱藏已結束</span>
+          </label>
+        </div>
+
+        <!-- 等寬對齊列表容器 -->
+        <div id="today-list-container" class="flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
+          <!-- JS 動態渲染 -->
+        </div>
+      </div>
+
+      <!-- 分頁內容 B：每週固定時間軸 (週一 ～ 週日) -->
+      <div id="tab-panel-week" role="tabpanel" class="hidden bg-px-panel border-2 border-t-0 border-px-border flex-col overflow-hidden shadow-[4px_4px_0px_#000000]">
+        <!-- 週視圖頂部提示列 -->
+        <div class="px-4 py-3 border-b border-px-border flex flex-wrap items-center justify-between gap-2 bg-px-panel">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm sm:text-base font-bold text-white">&gt; 每週固定時間軸（週一 ～ 週日）</h2>
+            <span class="text-xs text-px-dim hidden md:inline">｜拖移方塊可換天或調時間（10m 吸附）、拉動上下邊緣縮放時長、點擊空白處新增</span>
+          </div>
+          <!-- 黑灰白紋理/灰階圖例 -->
+          <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-200 text-zinc-950 font-bold border border-white">■ 工作</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-800 text-zinc-200 border border-dashed border-zinc-400">□ 休息/間歇</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-700 text-zinc-100 border border-zinc-400">▨ 生活/通勤</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-900 text-zinc-200 border-2 border-zinc-300">▣ 學習/運動</span>
+          </div>
+        </div>
+
+        <!-- 週視圖可橫向捲動容器 -->
+        <div class="overflow-x-auto flex-1 flex flex-col">
+          <div class="min-w-[820px] flex-1 flex flex-col">
+            <!-- 星期表頭 (週一 ~ 週日) -->
+            <div id="week-header" class="grid grid-cols-[64px_repeat(7,1fr)] border-b-2 border-px-border bg-px-card sticky top-0 z-20">
+              <div class="py-2.5 text-center text-[11px] font-mono text-px-muted border-r border-px-border">TIME</div>
+              <!-- JS 動態填入 7 天表頭 -->
+            </div>
+
+            <!-- 時間軸主畫布 (06:00 ~ 24:00，每小時 60px -> 每 10 分鐘 10px) -->
+            <div id="timeline-scroll-area" class="overflow-y-auto max-h-[560px] relative bg-px-bg">
+              <div id="timeline-grid" class="grid grid-cols-[64px_repeat(7,1fr)] relative" style="height: 1080px;">
+                <!-- 左側時間刻度欄 (06:00 - 24:00) -->
+                <div id="time-axis-labels" class="relative border-r border-px-border bg-px-panel select-none">
+                  <!-- JS 動態產生 30 分鐘刻度 -->
+                </div>
+
+                <!-- 7 天的直欄容器 -->
+                <div id="days-columns-wrapper" class="col-span-7 grid grid-cols-7 relative">
+                  <!-- JS 動態產生 7 天背景網格與活動方塊 -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 新增 / 編輯活動 Modal -->
+  <div id="event-modal" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-4">
+    <div class="bg-px-panel pixel-box-bright w-full max-w-md p-5">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-px-border">
+        <h3 id="modal-title" class="text-base font-bold text-white">&gt; 新增固定行程</h3>
+        <button id="btn-close-modal" class="text-px-muted hover:text-white font-pixel text-sm px-1.5 py-0.5 border border-transparent hover:border-px-border">[X]</button>
+      </div>
+
+      <form id="event-form" class="flex flex-col gap-3.5 text-sm">
+        <input type="hidden" id="field-id" />
+
+        <div>
+          <label class="block text-xs font-bold text-px-muted mb-1">活動名稱</label>
+          <input type="text" id="field-title" required placeholder="例如：上午工作時段 (一)" class="w-full bg-px-bg border-2 border-px-border px-3 py-2 text-white focus:outline-none focus:border-white" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-px-muted mb-1">星期</label>
+            <select id="field-day" class="w-full bg-px-bg border-2 border-px-border px-3 py-2 text-white focus:outline-none focus:border-white">
+              <option value="1">星期一</option>
+              <option value="2">星期二</option>
+              <option value="3">星期三</option>
+              <option value="4">星期四</option>
+              <option value="5">星期五</option>
+              <option value="6">星期六</option>
+              <option value="0">星期日</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-px-muted mb-1">活動類別 (灰階樣式)</label>
+            <select id="field-category" class="w-full bg-px-bg border-2 border-px-border px-3 py-2 text-white focus:outline-none focus:border-white">
+              <option value="work">■ 工作專注 (亮白實心)</option>
+              <option value="break">□ 休息/間歇 (虛線框)</option>
+              <option value="life">▨ 生活/通勤 (中灰方塊)</option>
+              <option value="growth">▣ 學習/運動 (雙線深灰)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-px-muted mb-1">開始時間 (HH:MM)</label>
+            <input type="time" id="field-start" step="600" required class="w-full bg-px-bg border-2 border-px-border px-3 py-2 text-white font-mono focus:outline-none focus:border-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-px-muted mb-1">結束時間 (HH:MM)</label>
+            <input type="time" id="field-end" step="600" required class="w-full bg-px-bg border-2 border-px-border px-3 py-2 text-white font-mono focus:outline-none focus:border-white" />
+          </div>
+        </div>
+        <p class="text-[11px] text-px-dim">支援 10 分鐘刻度；若結束時間填 00:00（如 23:00 至 00:00）將自動識別為跨午夜至隔日零點。</p>
+
+        <div class="flex items-center justify-between pt-3 mt-2 border-t border-px-border">
+          <button type="button" id="btn-delete-event" class="hidden pixel-btn px-3 py-1.5 text-xs font-bold bg-px-bg hover:bg-white hover:text-black text-px-muted">
+            [刪除行程]
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="btn-cancel-modal" class="pixel-btn px-3.5 py-1.5 text-xs font-medium bg-px-card text-px-muted">
+              取消
+            </button>
+            <button type="submit" class="pixel-btn px-4 py-1.5 text-xs font-bold bg-px-light hover:bg-neutral-300 text-px-bg border-px-light">
+              儲存行程
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 拖移/縮放時的即時時間浮動提示膠囊 -->
+  <div id="drag-tooltip" class="fixed z-50 hidden pointer-events-none px-2.5 py-1 bg-px-light border-2 border-black text-black font-mono text-xs font-bold shadow-[3px_3px_0px_#000]">
+    09:00 - 10:00
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. 常數與狀態管理
+     * ============================================================================
+     */
+    const STORAGE_KEY = 'weekly_recurring_schedule_v1';
+
+    const START_HOUR = 6;
+    const END_HOUR = 24;
+    const START_MIN_OF_DAY = START_HOUR * 60; // 360
+    const END_MIN_OF_DAY = END_HOUR * 60;     // 1440
+    const PX_PER_MIN = 1;
+
+    const WEEKDAYS = [
+      { dayIndex: 1, label: '星期一', short: '週一' },
+      { dayIndex: 2, label: '星期二', short: '週二' },
+      { dayIndex: 3, label: '星期三', short: '週三' },
+      { dayIndex: 4, label: '星期四', short: '週四' },
+      { dayIndex: 5, label: '星期五', short: '週五' },
+      { dayIndex: 6, label: '星期六', short: '週六' },
+      { dayIndex: 0, label: '星期日', short: '週日' },
+    ];
+
+    // 現代像素風：黑灰白單色階與邊框紋理區分
+    const CATEGORY_STYLES = {
+      work: {
+        label: '工作',
+        bg: 'bg-zinc-200',
+        border: 'border-white',
+        hoverBorder: 'hover:border-zinc-400',
+        text: 'text-zinc-950',
+        subText: 'text-zinc-700',
+        badge: 'bg-zinc-200 text-zinc-950 font-bold border border-white'
+      },
+      break: {
+        label: '休息/間歇',
+        bg: 'bg-zinc-900',
+        border: 'border-zinc-500 border-dashed',
+        hoverBorder: 'hover:border-white',
+        text: 'text-zinc-200',
+        subText: 'text-zinc-400',
+        badge: 'bg-zinc-900 text-zinc-300 border border-dashed border-zinc-500'
+      },
+      life: {
+        label: '生活/通勤',
+        bg: 'bg-zinc-700',
+        border: 'border-zinc-400',
+        hoverBorder: 'hover:border-white',
+        text: 'text-white',
+        subText: 'text-zinc-200',
+        badge: 'bg-zinc-700 text-zinc-100 border border-zinc-400'
+      },
+      growth: {
+        label: '學習/運動',
+        bg: 'bg-zinc-800',
+        border: 'border-zinc-300',
+        hoverBorder: 'hover:border-white',
+        text: 'text-zinc-100',
+        subText: 'text-zinc-300',
+        badge: 'bg-zinc-800 text-zinc-200 border border-zinc-300'
+      }
+    };
+
+    function createDefaultSchedules() {
+      const weekdayTemplate = [
+        { title: '漱洗整理', start: '07:30', end: '07:50', category: 'life' },
+        { title: '上班通勤', start: '07:50', end: '08:10', category: 'life' },
+        { title: '早餐時間/準備上午工作', start: '08:10', end: '08:40', category: 'life' },
+        { title: '上午工作時段 (一)', start: '08:40', end: '10:00', category: 'work' },
+        { title: '上午工作間歇', start: '10:00', end: '10:10', category: 'break' },
+        { title: '上午工作時段 (二)', start: '10:15', end: '11:50', category: 'work' },
+        { title: '午餐/午休時間', start: '11:50', end: '13:10', category: 'break' },
+        { title: '走動醒腦/準備下午工作', start: '13:10', end: '13:30', category: 'break' },
+        { title: '下午工作時段 (一)', start: '13:30', end: '15:00', category: 'work' },
+        { title: '下午工作間歇', start: '15:00', end: '15:10', category: 'break' },
+        { title: '下午工作時段 (二)', start: '15:10', end: '17:00', category: 'work' },
+        { title: '晚餐時間', start: '17:30', end: '18:30', category: 'life' },
+        { title: '加班 / 自我進修時間', start: '18:30', end: '19:30', category: 'growth' },
+        { title: '睡前閱讀與放鬆', start: '23:00', end: '00:00', category: 'growth' }
+      ];
+
+      const items = [];
+      let idCounter = 1;
+      [1, 2, 3, 4, 5].forEach(day => {
+        weekdayTemplate.forEach(item => {
+          items.push({
+            id: 'evt_' + (idCounter++),
+            day,
+            ...item
+          });
+        });
+      });
+
+      items.push(
+        { id: 'evt_' + (idCounter++), day: 6, title: '早午餐與咖啡時間', start: '09:30', end: '11:00', category: 'life' },
+        { id: 'evt_' + (idCounter++), day: 6, title: '戶外運動 / 重訓', start: '15:00', end: '16:30', category: 'growth' },
+        { id: 'evt_' + (idCounter++), day: 0, title: '每週回顧與下週排程整理', start: '20:00', end: '21:00', category: 'growth' }
+      );
+
+      return items;
+    }
+
+    let schedules = [];
+    let hideFinished = false;
+    let simulatedTime = null;
+    let activeTab = 'today'; // 'today' | 'week'
+
+    /**
+     * ============================================================================
+     * 2. 時間換算與狀態判斷
+     * ============================================================================
+     */
+    function timeStrToMinutes(str, isEnd = false) {
+      if (!str || !str.includes(':')) return 0;
+      const [h, m] = str.split(':').map(Number);
+      if (isEnd && h === 0 && m === 0) return 1440;
+      return h * 60 + m;
+    }
+
+    function minutesToTimeStr(totalMins) {
+      let clamped = Math.max(0, Math.min(1440, Math.round(totalMins)));
+      if (clamped === 1440) return '00:00';
+      const h = Math.floor(clamped / 60);
+      const m = clamped % 60;
+      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
+
+    function snapTo10Mins(mins) {
+      return Math.round(mins / 10) * 10;
+    }
+
+    function getCurrentTimeContext() {
+      if (simulatedTime) {
+        return {
+          day: simulatedTime.day,
+          minutes: simulatedTime.minutes,
+          seconds: simulatedTime.seconds,
+          isSimulated: true
+        };
+      }
+      const now = new Date();
+      return {
+        day: now.getDay(),
+        minutes: now.getHours() * 60 + now.getMinutes(),
+        seconds: now.getSeconds(),
+        isSimulated: false
+      };
+    }
+
+    function formatDurationMins(mins) {
+      const absMins = Math.max(0, Math.floor(mins));
+      if (absMins < 60) {
+        return `${absMins} 分鐘`;
+      }
+      const h = Math.floor(absMins / 60);
+      const m = absMins % 60;
+      return m === 0 ? `${h} 小時` : `${h} 小時 ${m} 分鐘`;
+    }
+
+    function evaluateEventStatus(evt, nowCtx) {
+      const startMin = timeStrToMinutes(evt.start, false);
+      let endMin = timeStrToMinutes(evt.end, true);
+      if (endMin <= startMin) {
+        endMin += 1440;
+      }
+
+      const nowExactMins = nowCtx.minutes + nowCtx.seconds / 60;
+      const totalMins = endMin - startMin;
+
+      if (nowExactMins < startMin) {
+        return {
+          state: 'upcoming',
+          label: '[待進行]',
+          progress: 0,
+          isSecondHalf: false
+        };
+      } else if (nowExactMins >= startMin && nowExactMins < endMin) {
+        const elapsedMins = Math.floor(nowExactMins - startMin);
+        const remainMins = Math.ceil(endMin - nowExactMins);
+        const progress = Math.min(100, Math.max(0, Math.round(((nowExactMins - startMin) / totalMins) * 100)));
+        const isSecondHalf = progress >= 50;
+
+        const label = !isSecondHalf
+          ? `▶ 進行中｜已進行 ${formatDurationMins(elapsedMins)} (${progress}%)`
+          : `◈ 進行中｜剩餘 ${formatDurationMins(remainMins)} (${progress}%)`;
+
+        return {
+          state: 'active',
+          label,
+          progress,
+          isSecondHalf
+        };
+      } else {
+        return {
+          state: 'finished',
+          label: '[已結束]',
+          progress: 100,
+          isSecondHalf: true
+        };
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 3. 資料持久化與分頁切換控制
+     * ============================================================================
+     */
+    function loadSchedules() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            schedules = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('讀取本機行程失敗:', e);
+      }
+      schedules = createDefaultSchedules();
+      saveSchedules();
+    }
+
+    function saveSchedules() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(schedules));
+      } catch (e) {
+        showToast('無法寫入瀏覽器儲存空間', '[ERR]');
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg, icon = '[OK]') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      document.getElementById('toast-icon').textContent = icon;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2400);
+    }
+
+    // 切換「今日排程總覽」與「每週固定時間軸」分頁
+    function switchTab(tabName) {
+      activeTab = tabName;
+      const btnToday = document.getElementById('tab-btn-today');
+      const btnWeek = document.getElementById('tab-btn-week');
+      const panelToday = document.getElementById('tab-panel-today');
+      const panelWeek = document.getElementById('tab-panel-week');
+      const hintText = document.getElementById('tab-hint-text');
+
+      if (tabName === 'today') {
+        btnToday.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-light bg-px-light text-px-bg transition-colors';
+        btnToday.setAttribute('aria-selected', 'true');
+        btnWeek.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-border bg-px-panel text-px-muted hover:text-white hover:border-px-muted transition-colors';
+        btnWeek.setAttribute('aria-selected', 'false');
+
+        panelToday.classList.remove('hidden');
+        panelWeek.classList.add('hidden');
+        panelWeek.classList.remove('flex');
+        hintText.textContent = 'VIEW: TODAY_AGENDA_LIST';
+      } else {
+        btnWeek.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-light bg-px-light text-px-bg transition-colors';
+        btnWeek.setAttribute('aria-selected', 'true');
+        btnToday.className = 'px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wider border-2 border-b-0 border-px-border bg-px-panel text-px-muted hover:text-white hover:border-px-muted transition-colors';
+        btnToday.setAttribute('aria-selected', 'false');
+
+        panelToday.classList.add('hidden');
+        panelWeek.classList.remove('hidden');
+        panelWeek.classList.add('flex');
+        hintText.textContent = 'VIEW: WEEKLY_TIMELINE_GRID';
+
+        // 切換到週視圖時，若尚未捲動過則定位到 07:00
+        const scrollArea = document.getElementById('timeline-scroll-area');
+        if (scrollArea && scrollArea.scrollTop === 0) {
+          scrollArea.scrollTop = 60;
+        }
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 4. UI 渲染：時間軸骨架、週一～週日方塊、今日清單與即時狀態
+     * ============================================================================
+     */
+    function initTimelineSkeleton() {
+      const weekHeader = document.getElementById('week-header');
+      while (weekHeader.children.length > 1) {
+        weekHeader.removeChild(weekHeader.lastChild);
+      }
+
+      WEEKDAYS.forEach(w => {
+        const cell = document.createElement('div');
+        cell.id = `header-day-${w.dayIndex}`;
+        cell.className = 'py-2.5 px-2 text-center text-xs font-bold border-r border-px-border last:border-r-0 text-px-muted flex items-center justify-center gap-1.5';
+        cell.innerHTML = `<span>${w.label}</span>`;
+        weekHeader.appendChild(cell);
+      });
+
+      const labelCol = document.getElementById('time-axis-labels');
+      labelCol.innerHTML = '';
+      for (let m = START_MIN_OF_DAY; m <= END_MIN_OF_DAY; m += 30) {
+        const topPx = (m - START_MIN_OF_DAY) * PX_PER_MIN;
+        const isHour = m % 60 === 0;
+        const label = document.createElement('div');
+        label.className = `absolute right-2 -translate-y-1/2 font-mono tabular-nums ${isHour ? 'text-[11px] text-px-light font-bold' : 'text-[10px] text-px-dim'}`;
+        label.style.top = `${topPx}px`;
+        if (m === END_MIN_OF_DAY) {
+          label.style.transform = 'translateY(-100%)';
+        } else if (m === START_MIN_OF_DAY) {
+          label.style.transform = 'translateY(0)';
+        }
+        label.textContent = minutesToTimeStr(m, true);
+        labelCol.appendChild(label);
+      }
+
+      const wrapper = document.getElementById('days-columns-wrapper');
+      wrapper.innerHTML = '';
+      WEEKDAYS.forEach(w => {
+        const col = document.createElement('div');
+        col.id = `day-col-${w.dayIndex}`;
+        col.dataset.day = w.dayIndex;
+        col.className = 'relative border-r border-px-border last:border-r-0 transition-colors';
+
+        for (let m = START_MIN_OF_DAY; m < END_MIN_OF_DAY; m += 30) {
+          const topPx = (m - START_MIN_OF_DAY) * PX_PER_MIN;
+          const isHour = m % 60 === 0;
+          const slot = document.createElement('div');
+          slot.className = `absolute left-0 right-0 border-t ${isHour ? 'border-zinc-700' : 'border-zinc-800/80 border-dashed'} hover:bg-white/[0.05] cursor-pointer`;
+          slot.style.top = `${topPx}px`;
+          slot.style.height = `${30 * PX_PER_MIN}px`;
+          slot.title = `點擊新增 ${w.label} ${minutesToTimeStr(m)} 行程`;
+
+          slot.addEventListener('click', (e) => {
+            if (e.target !== slot) return;
+            const rect = col.getBoundingClientRect();
+            const offsetY = e.clientY - rect.top;
+            const clickedMins = snapTo10Mins(START_MIN_OF_DAY + offsetY / PX_PER_MIN);
+            openEventModal({
+              day: w.dayIndex,
+              start: minutesToTimeStr(clickedMins),
+              end: minutesToTimeStr(Math.min(1440, clickedMins + 30)),
+              category: 'work'
+            });
+          });
+
+          col.appendChild(slot);
+        }
+
+        // 當下時間指示線 (純白高對比像素線)
+        const nowLine = document.createElement('div');
+        nowLine.id = `now-line-${w.dayIndex}`;
+        nowLine.className = 'hidden absolute left-0 right-0 z-20 pointer-events-none flex items-center';
+        nowLine.innerHTML = `
+          <div class="w-2.5 h-2.5 bg-white border border-black -ml-1.5"></div>
+          <div class="flex-1 h-[2px] bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]"></div>
+        `;
+        col.appendChild(nowLine);
+
+        const eventsLayer = document.createElement('div');
+        eventsLayer.id = `events-layer-${w.dayIndex}`;
+        eventsLayer.className = 'relative w-full h-full pointer-events-none';
+        col.appendChild(eventsLayer);
+
+        wrapper.appendChild(col);
+      });
+    }
+
+    function renderWeekBlocks() {
+      const nowCtx = getCurrentTimeContext();
+
+      WEEKDAYS.forEach(w => {
+        const headerCell = document.getElementById(`header-day-${w.dayIndex}`);
+        const dayCol = document.getElementById(`day-col-${w.dayIndex}`);
+        const isToday = w.dayIndex === nowCtx.day;
+
+        if (isToday) {
+          headerCell.className = 'py-2.5 px-2 text-center text-xs font-bold border-r border-px-border last:border-r-0 bg-px-light text-px-bg flex items-center justify-center gap-1.5';
+          headerCell.innerHTML = `<span>${w.label}</span><span class="px-1 py-0.2 text-[10px] bg-px-bg text-px-light font-pixel">NOW</span>`;
+          dayCol.classList.add('bg-white/[0.03]');
+        } else {
+          headerCell.className = 'py-2.5 px-2 text-center text-xs font-bold border-r border-px-border last:border-r-0 text-px-muted flex items-center justify-center gap-1.5';
+          headerCell.innerHTML = `<span>${w.label}</span>`;
+          dayCol.classList.remove('bg-white/[0.03]');
+        }
+
+        const layer = document.getElementById(`events-layer-${w.dayIndex}`);
+        layer.innerHTML = '';
+      });
+
+      schedules.forEach(evt => {
+        const startMin = timeStrToMinutes(evt.start, false);
+        let endMin = timeStrToMinutes(evt.end, true);
+        if (endMin <= startMin) endMin = 1440;
+
+        const visibleStart = Math.max(START_MIN_OF_DAY, startMin);
+        const visibleEnd = Math.min(END_MIN_OF_DAY, endMin);
+        if (visibleEnd <= visibleStart) return;
+
+        const topPx = (visibleStart - START_MIN_OF_DAY) * PX_PER_MIN;
+        const heightPx = Math.max(18, (visibleEnd - visibleStart) * PX_PER_MIN);
+        const durationMins = endMin - startMin;
+
+        const style = CATEGORY_STYLES[evt.category] || CATEGORY_STYLES.work;
+        const isToday = evt.day === nowCtx.day;
+        const statusObj = isToday ? evaluateEventStatus(evt, nowCtx) : null;
+        const isActiveNow = statusObj && statusObj.state === 'active';
+
+        const block = document.createElement('div');
+        block.dataset.id = evt.id;
+        block.className = `
+          pointer-events-auto absolute left-1 right-1 border-2 px-2 py-1
+          cursor-grab active:cursor-grabbing group overflow-hidden flex flex-col justify-between
+          ${style.bg} ${style.border} ${style.hoverBorder}
+          ${isActiveNow ? 'block-active-glow !border-white z-10' : 'z-[5]'}
+        `;
+        block.style.top = `${topPx}px`;
+        block.style.height = `${heightPx}px`;
+
+        const isCompact = durationMins <= 20;
+        block.innerHTML = `
+          <!-- 上緣縮放把手 -->
+          <div data-resize="top" class="absolute top-0 left-0 right-0 h-1.5 cursor-ns-resize hover:bg-white/40 z-20"></div>
+
+          <div class="flex items-start justify-between gap-1 min-w-0 leading-tight">
+            <span class="font-bold text-[11px] truncate ${style.text}">
+              ${isActiveNow ? '▶ ' : ''}${escapeHtml(evt.title)}
+            </span>
+            ${isCompact ? `<span class="font-mono tabular-nums text-[10px] ${style.subText} shrink-0">${evt.start}</span>` : ''}
+          </div>
+
+          ${!isCompact ? `
+            <div class="font-mono tabular-nums text-[10px] ${style.subText} truncate">
+              ${evt.start} - ${evt.end}
+            </div>
+          ` : ''}
+
+          <!-- 下緣縮放把手 -->
+          <div data-resize="bottom" class="absolute bottom-0 left-0 right-0 h-1.5 cursor-ns-resize hover:bg-white/40 z-20"></div>
+        `;
+
+        attachBlockInteractions(block, evt);
+        const targetLayer = document.getElementById(`events-layer-${evt.day}`);
+        if (targetLayer) {
+          targetLayer.appendChild(block);
+        }
+      });
+    }
+
+    let lastFlipDigits = { hh: '', mm: '', ss: '' };
+    function updateFlipClock(hh, mm, ss) {
+      const pairs = [
+        { key: 'hh', el: document.getElementById('flip-hh'), val: hh },
+        { key: 'mm', el: document.getElementById('flip-mm'), val: mm },
+        { key: 'ss', el: document.getElementById('flip-ss'), val: ss }
+      ];
+      pairs.forEach(({ key, el, val }) => {
+        if (!el) return;
+        if (lastFlipDigits[key] !== val) {
+          el.textContent = val;
+          el.classList.remove('flap-animate');
+          void el.offsetWidth;
+          el.classList.add('flap-animate');
+          lastFlipDigits[key] = val;
+        }
+      });
+    }
+
+    function updateLiveStatus() {
+      const nowCtx = getCurrentTimeContext();
+      const todayObj = WEEKDAYS.find(w => w.dayIndex === nowCtx.day) || WEEKDAYS[0];
+
+      // 1. 更新頂部時鐘與翻頁時鐘數值
+      const hhStr = String(Math.floor(nowCtx.minutes / 60)).padStart(2, '0');
+      const mmStr = String(nowCtx.minutes % 60).padStart(2, '0');
+      const ssStr = String(nowCtx.seconds).padStart(2, '0');
+      const clockText = `${todayObj.label}  ${hhStr}:${mmStr}:${ssStr}`;
+      document.getElementById('header-clock').textContent = clockText;
+      document.getElementById('hero-weekday-badge').textContent = todayObj.label;
+      updateFlipClock(hhStr, mmStr, ssStr);
+
+      // 2. 更新時間紅線(白線)位置
+      WEEKDAYS.forEach(w => {
+        const line = document.getElementById(`now-line-${w.dayIndex}`);
+        if (!line) return;
+        if (w.dayIndex === nowCtx.day && nowCtx.minutes >= START_MIN_OF_DAY && nowCtx.minutes <= END_MIN_OF_DAY) {
+          const topPx = (nowCtx.minutes - START_MIN_OF_DAY) * PX_PER_MIN;
+          line.style.top = `${topPx}px`;
+          line.classList.remove('hidden');
+        } else {
+          line.classList.add('hidden');
+        }
+      });
+
+      // 3. 篩選今日行程並依開始時間排序
+      const todayEvents = schedules
+        .filter(e => e.day === nowCtx.day)
+        .sort((a, b) => timeStrToMinutes(a.start) - timeStrToMinutes(b.start));
+
+      const evaluated = todayEvents.map(evt => ({
+        evt,
+        status: evaluateEventStatus(evt, nowCtx)
+      }));
+
+      // 4. 更新 Hero 卡片（進行中顯示活動進度；空檔時段顯示翻頁時鐘）
+      const activeItem = evaluated.find(x => x.status.state === 'active');
+      const nextItem = evaluated.find(x => x.status.state === 'upcoming');
+
+      const heroActiveMode = document.getElementById('hero-active-mode');
+      const heroIdleMode = document.getElementById('hero-idle-mode');
+      const heroTitle = document.getElementById('hero-title');
+      const heroRange = document.getElementById('hero-time-range');
+      const heroStatus = document.getElementById('hero-status-text');
+      const heroBar = document.getElementById('hero-progress-bar');
+      const heroIdleSubtitle = document.getElementById('hero-idle-subtitle');
+      const heroNextEvent = document.getElementById('hero-next-event');
+
+      if (activeItem) {
+        const { evt, status } = activeItem;
+        heroActiveMode.classList.remove('hidden');
+        heroIdleMode.classList.add('hidden');
+
+        heroTitle.textContent = evt.title;
+        heroRange.textContent = `${evt.start} - ${evt.end}`;
+        heroStatus.textContent = status.label;
+        heroStatus.className = `text-lg sm:text-2xl font-bold mb-5 ${status.isSecondHalf ? 'text-white' : 'text-zinc-200'}`;
+        heroBar.style.width = `${status.progress}%`;
+        heroBar.className = `h-full transition-all duration-300 ${status.isSecondHalf ? 'bg-white' : 'bg-zinc-300'}`;
+      } else {
+        heroActiveMode.classList.add('hidden');
+        heroIdleMode.classList.remove('hidden');
+        heroIdleSubtitle.textContent = todayEvents.length === 0
+          ? '目前為空檔時段（今日未安排固定行程）'
+          : '目前為空檔時段';
+      }
+
+      // 4-1. 更新 Hero 卡片下方小字：下一個行程預告（無倒數分鐘）
+      if (nextItem) {
+        const { evt } = nextItem;
+        heroNextEvent.innerHTML = `
+          <span class="text-px-muted">&gt;&gt; 下一個行程：</span>
+          <span class="font-mono tabular-nums text-white font-bold">${evt.start}-${evt.end}</span>
+          <span class="text-white font-bold">${escapeHtml(evt.title)}</span>
+        `;
+      } else {
+        const tomorrowDay = (nowCtx.day + 1) % 7;
+        const tomorrowDayObj = WEEKDAYS.find(w => w.dayIndex === tomorrowDay) || WEEKDAYS[0];
+        const tomorrowEvents = schedules
+          .filter(e => e.day === tomorrowDay)
+          .sort((a, b) => timeStrToMinutes(a.start) - timeStrToMinutes(b.start));
+
+        if (tomorrowEvents.length > 0) {
+          const firstTmr = tomorrowEvents[0];
+          heroNextEvent.innerHTML = `
+            <span class="text-px-dim">&gt;&gt; 明日首項行程（${tomorrowDayObj.short}）：</span>
+            <span class="font-mono tabular-nums text-px-light font-bold">${firstTmr.start}-${firstTmr.end}</span>
+            <span class="text-px-light font-bold">${escapeHtml(firstTmr.title)}</span>
+          `;
+        } else {
+          heroNextEvent.innerHTML = `<span class="text-px-dim">&gt;&gt; 今日已無後續行程</span>`;
+        }
+      }
+
+      // 5. 更新「今日排程總覽」嚴格等寬對齊清單（黑灰白像素風）
+      const listContainer = document.getElementById('today-list-container');
+      const visibleList = hideFinished
+        ? evaluated.filter(x => x.status.state !== 'finished')
+        : evaluated;
+
+      document.getElementById('today-count-badge').textContent = `${visibleList.length} 項`;
+
+      if (visibleList.length === 0) {
+        listContainer.innerHTML = `
+          <div class="py-10 text-center text-xs text-px-dim border-2 border-dashed border-px-border">
+            ${todayEvents.length === 0 ? '今天沒有排定任何活動，空白時段自動隱藏' : '今日活動已全數結束（已隱藏）'}
+          </div>
+        `;
+      } else {
+        listContainer.innerHTML = visibleList.map(({ evt, status }) => {
+          const isActive = status.state === 'active';
+          const isFinished = status.state === 'finished';
+          const catStyle = CATEGORY_STYLES[evt.category] || CATEGORY_STYLES.work;
+
+          return `
+            <div data-edit-id="${evt.id}" class="
+              grid grid-cols-[105px_1fr] sm:grid-cols-[115px_185px_1fr] items-center gap-2
+              px-3 py-2.5 border-2 text-xs cursor-pointer transition-colors
+              ${isActive
+                ? 'bg-px-light border-white text-px-bg font-bold shadow-[3px_3px_0px_#52525b]'
+                : isFinished
+                  ? 'bg-px-bg border-zinc-800 text-px-dim hover:border-zinc-600'
+                  : 'bg-px-card border-px-border text-px-light hover:border-white'}
+            ">
+              <!-- 第1欄：等寬時間區間 -->
+              <div class="font-mono tabular-nums ${isActive ? 'text-px-bg font-bold' : isFinished ? 'text-px-dim' : 'text-px-light'}">
+                ${evt.start}-${evt.end}
+              </div>
+
+              <!-- 第2欄：固定寬度狀態標籤 -->
+              <div class="hidden sm:block font-mono tabular-nums text-[11px] truncate ${
+                isActive
+                  ? 'text-px-bg font-bold'
+                  : isFinished
+                    ? 'text-px-dim'
+                    : 'text-px-muted'
+              }">
+                ${status.label}
+              </div>
+
+              <!-- 第3欄：活動名稱與類別標籤 -->
+              <div class="flex items-center justify-between gap-2 min-w-0">
+                <span class="truncate ${isActive ? 'font-bold text-px-bg' : 'font-medium'}">${escapeHtml(evt.title)}</span>
+                <span class="shrink-0 px-1.5 py-0.5 text-[10px] ${isActive ? 'bg-px-bg text-px-light font-bold' : catStyle.badge}">${catStyle.label}</span>
+              </div>
+
+              <!-- 手機版狀態列 -->
+              <div class="sm:hidden col-span-2 font-mono tabular-nums text-[11px] ${
+                isActive ? 'text-px-bg font-bold' : isFinished ? 'text-px-dim' : 'text-px-muted'
+              }">
+                ${status.label}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        listContainer.querySelectorAll('[data-edit-id]').forEach(el => {
+          el.addEventListener('click', () => {
+            const target = schedules.find(s => s.id === el.dataset.editId);
+            if (target) openEventModal(target);
+          });
+        });
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 5. 互動邏輯：拖移換天/調時間 (10m 吸附) 與上下邊緣縮放
+     * ============================================================================
+     */
+    function attachBlockInteractions(blockEl, evt) {
+      let isDragging = false;
+      let dragMode = null;
+      let startX = 0;
+      let startY = 0;
+      let origStartMin = 0;
+      let origEndMin = 0;
+      let origDay = evt.day;
+      let hasMoved = false;
+
+      const tooltip = document.getElementById('drag-tooltip');
+      const wrapper = document.getElementById('days-columns-wrapper');
+
+      const onPointerDown = (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.stopPropagation();
+
+        const resizeDir = e.target.dataset.resize;
+        dragMode = resizeDir === 'top' ? 'resize-top' : resizeDir === 'bottom' ? 'resize-bottom' : 'move';
+        isDragging = true;
+        hasMoved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        origStartMin = timeStrToMinutes(evt.start, false);
+        origEndMin = timeStrToMinutes(evt.end, true);
+        if (origEndMin <= origStartMin) origEndMin = 1440;
+        origDay = evt.day;
+
+        document.body.classList.add('no-select');
+        blockEl.classList.add('opacity-95', '!border-white', 'shadow-[4px_4px_0px_#fff]', '!z-30');
+
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+      };
+
+      const onPointerMove = (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          hasMoved = true;
+        }
+        if (!hasMoved) return;
+
+        const deltaMins = snapTo10Mins(dy / PX_PER_MIN);
+        let newStart = origStartMin;
+        let newEnd = origEndMin;
+        let newDay = origDay;
+
+        if (dragMode === 'move') {
+          const duration = origEndMin - origStartMin;
+          newStart = Math.max(START_MIN_OF_DAY, Math.min(END_MIN_OF_DAY - duration, origStartMin + deltaMins));
+          newEnd = newStart + duration;
+
+          const wrapperRect = wrapper.getBoundingClientRect();
+          const colWidth = wrapperRect.width / 7;
+          const relX = Math.max(0, Math.min(wrapperRect.width - 1, e.clientX - wrapperRect.left));
+          const colIdx = Math.floor(relX / colWidth);
+          newDay = WEEKDAYS[colIdx].dayIndex;
+
+          const targetLayer = document.getElementById(`events-layer-${newDay}`);
+          if (targetLayer && blockEl.parentElement !== targetLayer) {
+            targetLayer.appendChild(blockEl);
+          }
+        } else if (dragMode === 'resize-top') {
+          newStart = Math.max(START_MIN_OF_DAY, Math.min(origEndMin - 10, origStartMin + deltaMins));
+        } else if (dragMode === 'resize-bottom') {
+          newEnd = Math.max(origStartMin + 10, Math.min(END_MIN_OF_DAY, origEndMin + deltaMins));
+        }
+
+        blockEl.style.top = `${(newStart - START_MIN_OF_DAY) * PX_PER_MIN}px`;
+        blockEl.style.height = `${Math.max(18, (newEnd - newStart) * PX_PER_MIN)}px`;
+
+        const dayObj = WEEKDAYS.find(w => w.dayIndex === newDay);
+        tooltip.textContent = `${dayObj.short} ${minutesToTimeStr(newStart)} - ${minutesToTimeStr(newEnd)} (${newEnd - newStart}m)`;
+        tooltip.style.left = `${e.clientX + 14}px`;
+        tooltip.style.top = `${e.clientY + 14}px`;
+        tooltip.classList.remove('hidden');
+
+        blockEl.dataset.pendingStart = minutesToTimeStr(newStart);
+        blockEl.dataset.pendingEnd = minutesToTimeStr(newEnd);
+        blockEl.dataset.pendingDay = newDay;
+      };
+
+      const onPointerUp = () => {
+        if (!isDragging) return;
+        isDragging = false;
+        document.body.classList.remove('no-select');
+        blockEl.classList.remove('opacity-95', '!border-white', 'shadow-[4px_4px_0px_#fff]', '!z-30');
+        tooltip.classList.add('hidden');
+
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+
+        if (!hasMoved) {
+          openEventModal(evt);
+          return;
+        }
+
+        if (blockEl.dataset.pendingStart && blockEl.dataset.pendingEnd) {
+          evt.start = blockEl.dataset.pendingStart;
+          evt.end = blockEl.dataset.pendingEnd;
+          evt.day = Number(blockEl.dataset.pendingDay);
+          delete blockEl.dataset.pendingStart;
+          delete blockEl.dataset.pendingEnd;
+          delete blockEl.dataset.pendingDay;
+
+          saveSchedules();
+          renderWeekBlocks();
+          updateLiveStatus();
+          showToast(`已更新「${evt.title}」為 ${evt.start} - ${evt.end}`);
+        }
+      };
+
+      blockEl.addEventListener('pointerdown', onPointerDown);
+    }
+
+    /**
+     * ============================================================================
+     * 6. Modal 表單與備份工具列事件綁定
+     * ============================================================================
+     */
+    function openEventModal(data = {}) {
+      const modal = document.getElementById('event-modal');
+      const isEdit = Boolean(data.id);
+
+      document.getElementById('modal-title').textContent = isEdit ? '> 編輯固定行程' : '> 新增固定行程';
+      document.getElementById('field-id').value = data.id || '';
+      document.getElementById('field-title').value = data.title || '';
+      document.getElementById('field-day').value = data.day !== undefined ? String(data.day) : String(getCurrentTimeContext().day);
+      document.getElementById('field-category').value = data.category || 'work';
+      document.getElementById('field-start').value = data.start || '09:00';
+      document.getElementById('field-end').value = data.end || '10:00';
+
+      const deleteBtn = document.getElementById('btn-delete-event');
+      if (isEdit) {
+        deleteBtn.classList.remove('hidden');
+      } else {
+        deleteBtn.classList.add('hidden');
+      }
+
+      modal.classList.remove('hidden');
+      setTimeout(() => document.getElementById('field-title').focus(), 50);
+    }
+
+    function closeEventModal() {
+      document.getElementById('event-modal').classList.add('hidden');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function bindEvents() {
+      // 分頁選單切換
+      document.getElementById('tab-btn-today').addEventListener('click', () => switchTab('today'));
+      document.getElementById('tab-btn-week').addEventListener('click', () => switchTab('week'));
+
+      // 新增按鈕
+      document.getElementById('btn-new-event').addEventListener('click', () => openEventModal());
+      document.getElementById('btn-close-modal').addEventListener('click', closeEventModal);
+      document.getElementById('btn-cancel-modal').addEventListener('click', closeEventModal);
+
+      // 儲存表單
+      document.getElementById('event-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('field-id').value;
+        const title = document.getElementById('field-title').value.trim();
+        const day = Number(document.getElementById('field-day').value);
+        const category = document.getElementById('field-category').value;
+        const start = document.getElementById('field-start').value;
+        const end = document.getElementById('field-end').value;
+
+        if (!title || !start || !end) return;
+
+        const startM = timeStrToMinutes(start, false);
+        const endM = timeStrToMinutes(end, true);
+        if (endM <= startM) {
+          showToast('結束時間必須晚於開始時間（跨午夜請設為 00:00）', '[ERR]');
+          return;
+        }
+
+        if (id) {
+          const idx = schedules.findIndex(s => s.id === id);
+          if (idx !== -1) {
+            schedules[idx] = { id, title, day, category, start, end };
+          }
+          showToast(`已更新「${title}」`);
+        } else {
+          schedules.push({
+            id: 'evt_' + Date.now(),
+            title,
+            day,
+            category,
+            start,
+            end
+          });
+          showToast(`已新增「${title}」`);
+        }
+
+        saveSchedules();
+        renderWeekBlocks();
+        updateLiveStatus();
+        closeEventModal();
+      });
+
+      // 刪除活動
+      document.getElementById('btn-delete-event').addEventListener('click', () => {
+        const id = document.getElementById('field-id').value;
+        if (!id) return;
+        schedules = schedules.filter(s => s.id !== id);
+        saveSchedules();
+        renderWeekBlocks();
+        updateLiveStatus();
+        closeEventModal();
+        showToast('已刪除該行程', '[DEL]');
+      });
+
+      // 隱藏已結束開關
+      document.getElementById('toggle-hide-finished').addEventListener('change', (e) => {
+        hideFinished = e.target.checked;
+        updateLiveStatus();
+      });
+
+      // 時間模擬器切換
+      document.getElementById('btn-toggle-sim').addEventListener('click', () => {
+        document.getElementById('sim-panel').classList.toggle('hidden');
+      });
+
+      document.getElementById('btn-apply-sim').addEventListener('click', () => {
+        const day = Number(document.getElementById('sim-day').value);
+        const timeVal = document.getElementById('sim-time').value || '09:15';
+        simulatedTime = {
+          day,
+          minutes: timeStrToMinutes(timeVal, false),
+          seconds: 0
+        };
+        document.getElementById('sim-badge').classList.remove('hidden');
+        renderWeekBlocks();
+        updateLiveStatus();
+        showToast(`已切換為模擬時間（${timeVal}）`, '[SIM]');
+      });
+
+      document.getElementById('btn-reset-realtime').addEventListener('click', () => {
+        simulatedTime = null;
+        document.getElementById('sim-badge').classList.add('hidden');
+        renderWeekBlocks();
+        updateLiveStatus();
+        showToast('已恢復系統真實時間', '[OK]');
+      });
+
+      // 資料管理下拉選單
+      const btnMenu = document.getElementById('btn-menu');
+      const dropdownMenu = document.getElementById('dropdown-menu');
+      btnMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dropdownMenu.classList.toggle('hidden');
+      });
+      window.addEventListener('click', () => dropdownMenu.classList.add('hidden'));
+
+      // 匯出 JSON
+      document.getElementById('btn-export').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(schedules, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `weekly-schedule-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('已匯出 JSON 備份檔', '[EXP]');
+      });
+
+      // 匯入 JSON
+      document.getElementById('input-import').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const data = JSON.parse(ev.target.result);
+            if (!Array.isArray(data)) throw new Error('Invalid format');
+            schedules = data;
+            saveSchedules();
+            renderWeekBlocks();
+            updateLiveStatus();
+            showToast('成功匯入行程表！', '[IMP]');
+          } catch (err) {
+            showToast('檔案格式錯誤，無法匯入', '[ERR]');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      // 重置為預設範例
+      document.getElementById('btn-reset-sample').addEventListener('click', () => {
+        schedules = createDefaultSchedules();
+        saveSchedules();
+        renderWeekBlocks();
+        updateLiveStatus();
+        showToast('已重置為預設範例行程', '[RST]');
+      });
+
+      // 清空所有行程
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        schedules = [];
+        saveSchedules();
+        renderWeekBlocks();
+        updateLiveStatus();
+        showToast('已清空所有行程，可切換至每週時間軸新增', '[CLR]');
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 7. 啟動應用程式
+     * ============================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSchedules();
+      initTimelineSkeleton();
+      renderWeekBlocks();
+      updateLiveStatus();
+      bindEvents();
+
+      let tick = 0;
+      setInterval(() => {
+        updateLiveStatus();
+        tick++;
+        if (tick % 10 === 0) {
+          renderWeekBlocks();
+        }
+      }, 1000);
+    });
+  </script>
+</body>
+</html>
